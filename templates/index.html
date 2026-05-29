@@ -19,7 +19,7 @@
         .ui.segment.dashboard-panel { background: #1e293b !important; border: 1px solid #334155 !important; box-shadow: 0 4px 20px rgba(0,0,0,0.4) !important; border-radius: 12px !important; }
         
         h1, h2, h3, h4, .header-title { color: #ffffff !important; }
-        label { color: #94a3b8 !important; font-weight: 500 !important; }
+        label { color: #94a3b8 !important; font-weight: 500 !important; label-shrink: 0; }
         
         .ui.button.accent-glow { background-color: #0284c7 !important; color: white !important; transition: 0.2s; }
         .ui.button.accent-glow:hover { background-color: #0369a1 !important; transform: translateY(-1px); }
@@ -47,13 +47,67 @@
         /* Toast Notifications Layer */
         #notification-box { position: fixed; bottom: 25px; right: 25px; z-index: 1000; }
         .custom-toast { background: #0f172a; border-left: 5px solid #38bdf8; color: white; padding: 15px 25px; border-radius: 4px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); margin-top: 10px; min-width: 280px; display: none; }
+
+        /* ================= ULTRA LIVE DROPDOWN STYLES ================= */
+        .search-engine-wrapper {
+            position: relative;
+            width: 100%;
+        }
+        .live-suggestion-panel {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: #111827 !important;
+            border: 1px solid #334155 !important;
+            border-radius: 0 0 8px 8px !important;
+            max-height: 360px;
+            overflow-y: auto;
+            z-index: 99999 !important;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6) !important;
+            display: none;
+        }
+        .suggestion-row-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 14px;
+            cursor: pointer;
+            border-bottom: 1px solid #1e293b;
+            transition: background 0.2s ease;
+        }
+        .suggestion-row-item:hover {
+            background: #1f2937 !important;
+        }
+        .suggestion-node-poster {
+            width: 38px;
+            height: 52px;
+            object-fit: cover;
+            border-radius: 4px;
+            margin-right: 14px;
+            background: #030712;
+            border: 1px solid #334155;
+        }
+        .suggestion-node-info {
+            display: flex;
+            flex-direction: column;
+        }
+        .suggestion-node-title {
+            font-weight: 700;
+            font-size: 13.5px;
+            color: #ffffff;
+        }
+        .suggestion-node-meta {
+            font-size: 11.5px;
+            color: #94a3b8;
+            margin-top: 2px;
+        }
     </style>
 </head>
 <body>
 
 <div class="ui menu navigation-bar">
     <a href="#" class="item logo" onclick="switchView('dashboard')">
-        <i class="play circle massive blue icon"></i> &nbsp;&nbsp;<span style="font-size:1.3em; font-weight:800; tracking:1px;">STREAMVAULT</span>
+        <i class="play circle massive blue icon"></i> &nbsp;&nbsp;<span style="font-size:1.3em; font-weight:800; letter-spacing:1px;">STREAMVAULT</span>
     </a>
     <a href="#" id="nav-dash" class="active item" onclick="switchView('dashboard')"><i class="grid layout icon"></i> Dashboard</a>
     <a href="#" id="nav-admin" class="item" onclick="switchView('admin')"><i class="shield alternative icon"></i> Admin Panel Control</a>
@@ -78,14 +132,17 @@
                 <div class="fields">
                     <div class="eight wide field">
                         <label>Enter Movie or Series Name</label>
-                        <div class="ui fluid action input">
-                            <input type="text" id="search-query" placeholder="e.g., Avengers Endgame, Stranger Things...">
-                            <button class="ui button accent-glow" onclick="runLiveScraper()"><i class="lightning icon"></i> Scrape Multi-Mirrors</button>
+                        <div class="search-engine-wrapper">
+                            <div class="ui fluid action input">
+                                <input type="text" id="search-query" placeholder="e.g., Avengers Endgame, Stranger Things..." autocomplete="off">
+                                <button class="ui button accent-glow" onclick="runLiveScraper()"><i class="lightning icon"></i> Scrape Multi-Mirrors</button>
+                            </div>
+                            <div id="live-suggestion-box" class="live-suggestion-panel"></div>
                         </div>
                     </div>
                     <div class="four wide field">
                         <label>Category Context Selector</label>
-                        <select id="filter-section" class="ui dropdown fluid" onchange="updateSubFilterOptions()">
+                        <select id="filter-section" class="ui dropdown fluid">
                             <option value="hollywood">Hollywood Network</option>
                             <option value="bollywood">Bollywood Network</option>
                             <option value="kdrama">K-Drama Originals</option>
@@ -159,7 +216,7 @@
                         </tr>
                     </thead>
                     <tbody id="admin-table-rows">
-                        </tbody>
+                    </tbody>
                 </table>
             </div>
             
@@ -181,10 +238,80 @@
         
         // Setup Enter key execution listener pattern
         $('#search-query').on('keypress', function(e) {
-            if(e.which === 13) runLiveScraper();
+            if(e.which === 13) {
+                $('#live-suggestion-box').hide();
+                runLiveScraper();
+            }
         });
         $('#global-nav-search').on('keypress', function(e) {
             if(e.which === 13) executeNavbarRedirectSearch();
+        });
+
+        // ================= OMDb AUTO SUGGESTION HANDLER =================
+        const searchInput = document.getElementById("search-query");
+        const suggestionBox = document.getElementById("live-suggestion-box");
+        let debounceTimer;
+
+        searchInput.addEventListener("input", function () {
+            clearTimeout(debounceTimer);
+            const query = searchInput.value.trim();
+
+            if (query.length < 3) {
+                suggestionBox.innerHTML = "";
+                suggestionBox.style.display = "none";
+                return;
+            }
+
+            debounceTimer = setTimeout(() => {
+                fetch(`/api/suggest?term=${encodeURIComponent(query)}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        suggestionBox.innerHTML = "";
+
+                        if (!data || data.length === 0) {
+                            suggestionBox.style.display = "none";
+                            return;
+                        }
+
+                        data.forEach(item => {
+                            const poster = (item.poster && item.poster !== "N/A") ? item.poster : "https://via.placeholder.com/38x52?text=No+Img";
+                            const row = document.createElement("div");
+                            row.className = "suggestion-row-item";
+                            row.innerHTML = `
+                                <img src="${poster}" class="suggestion-node-poster" alt="img">
+                                <div class="suggestion-node-info">
+                                    <span class="suggestion-node-title">${item.title}</span>
+                                    <span class="suggestion-node-meta">${item.year} • <span style="color:#38bdf8; text-transform:capitalize;">${item.type}</span></span>
+                                </div>
+                            `;
+
+                            row.addEventListener("click", function () {
+                                searchInput.value = item.title;
+                                suggestionBox.style.display = "none";
+                                
+                                // Automatic Context Switcher matrix logic based on OMDb types
+                                if(item.type === "series") {
+                                    $('#filter-type').dropdown('set selected', 'webseries');
+                                } else {
+                                    $('#filter-type').dropdown('set selected', 'movies');
+                                }
+
+                                runLiveScraper(); 
+                            });
+
+                            suggestionBox.appendChild(row);
+                        });
+                        suggestionBox.style.display = "block";
+                    })
+                    .catch(err => console.error("OMDb Dropdown Network Fault:", err));
+            }, 300);
+        });
+
+        // Outside Click Detection logic layer
+        document.addEventListener("click", function (e) {
+            if (!searchInput.contains(e.target) && !suggestionBox.contains(e.target)) {
+                suggestionBox.style.display = "none";
+            }
         });
     });
 
@@ -205,7 +332,6 @@
     function launchToastNotification(message, isError = false) {
         const toastId = 'toast_' + Math.random().toString(36).substr(2, 9);
         const borderColor = isError ? '#ef4444' : '#10b981';
-        const icon = isError ? 'fa-exclamation-triangle' : 'fa-check-circle';
         
         $('#notification-box').append(`
             <div id="${toastId}" class="custom-toast" style="border-left-color: ${borderColor}">
@@ -226,10 +352,6 @@
             $('#search-query').val(val);
             runLiveScraper();
         }
-    }
-
-    function updateSubFilterOptions() {
-        // Automatic runtime configuration changes can toggle options dynamically if needed
     }
 
     // ================= CLIENT SIDE API DISPATCH ENGINES =================
@@ -258,7 +380,6 @@
             $('#search-results-header').html(`<h3 class="ui header">Found ${data.results.length} Pipeline Clusters Matchings:</h3>`);
             
             data.results.forEach((item, index) => {
-                const escapedTitle = item.title.replace(/'/g, "\\'");
                 const cardHTML = `
                     <div class="card dark-torrent-card">
                         <div class="content">
@@ -291,6 +412,7 @@
         const section = $('#filter-section').val();
         const type = $('#filter-type').val();
         
+        // Context parameters override inject update
         const payload = {
             ...item,
             chosen_section: section,
@@ -311,7 +433,7 @@
             btn.removeClass('loading');
             if (data.success) {
                 btn.html('<i class="checkmark icon"></i> Saved').removeClass('blue').addClass('green disabled');
-                launchToastNotification(`Archived entry successfully inside cluster schema table: [${data.target_table}]`);
+                launchToastNotification(`Archived entry inside structural cluster schema table.`);
             } else {
                 btn.removeClass('disabled');
                 launchToastNotification(data.error || "System rejected payload write operations.", true);
@@ -329,7 +451,6 @@
     async function loadAdminDatabase(tableName) {
         currentSelectedAdminTable = tableName;
         
-        // Update selection UI Tab highlight state elements
         $('#admin-table-tabs .item').removeClass('active');
         const clickEventSource = window.event ? window.event.target : null;
         if(clickEventSource && clickEventSource.tagName === 'A') {
@@ -354,7 +475,6 @@
 
             data.database_records.forEach(row => {
                 const favColor = row.is_favorite === 1 ? '#fbbf24' : '#64748b';
-                const favIconClass = row.is_favorite === 1 ? 'star icon' : 'star outline icon';
                 
                 const tableRowHTML = `
                     <tr id="admin_row_${row.source_table}_${row.id}">
@@ -415,7 +535,6 @@
                 $(`#admin_row_${table}_${id}`).remove();
                 launchToastNotification("Archived link records safely wiped out from SQLite structures.");
                 
-                // If table length is zero trigger empty display states
                 if($('#admin-table-rows tr').length === 0) {
                     $('#admin-empty-state').show();
                 }

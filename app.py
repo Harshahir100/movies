@@ -93,9 +93,8 @@ def init_database():
     print("🚀 Naya Normalized Tree-Database Structure: ONLINE & ACTIVE")
 
 def clean_movie_title(title):
-    """Movie ke title me se faltu data hatakar absolute base name nikalta hai"""
+    """Faltu parameters ko trim karke absolute base movie name return karta hai"""
     name = title.replace('.', ' ')
-    # Scraping strings aur configurations patterns ko remove karna
     name = re.split(r'\(?\d{4}\)?|1080p|720p|480p|2160p|4k|hdts|webrip|bluray|hdtv|x264|x265|hevc|dd5\s*\.\s*1', name, flags=re.IGNORECASE)[0]
     name = re.split(r'\[Org|Hindi|Dual|Dubbed|Multi', name, flags=re.IGNORECASE)[0]
     return name.strip(" -_")
@@ -108,7 +107,7 @@ def extract_clean_quality(title):
     elif '480P' in title_upper: return '480p SD'
     return "1080p WEB-DL"
 
-# ================= BULLETPROOF DETAIL-PAGE PARSER =================
+# ================= DETAIL-PAGE SCRAMBLER PARSER =================
 def parse_torrent_detail_page(detail_url, headers):
     meta = {
         "year": "N/A", "rating": "N/A", "genres": "N/A", "summary": "N/A", 
@@ -144,7 +143,6 @@ def parse_torrent_detail_page(detail_url, headers):
                 if seed_match: meta["seeds"] = int(seed_match.group(1))
                 if leech_match: meta["leeches"] = int(leech_match.group(1))
 
-        # Fallback agar elements update layout me badal gaye hon
         if meta["size"] == "N/A":
             size_match = re.search(r'(\d+(?:\.\d+)?\s*(?:GB|MB|TB))', text_content, re.IGNORECASE)
             if size_match: meta["size"] = size_match.group(1)
@@ -153,7 +151,7 @@ def parse_torrent_detail_page(detail_url, headers):
         for img in soup.find_all('img'):
             src = img.get('src', '')
             if not src: continue
-            if any(x in src.lower() for x in ['/uploads/', 'screenshot', 'imgbox', 'imagebam', 'pixhost', 'postimg', 'samples']):
+            if any(x in src.lower() for x in ['/uploads/', 'screenshot', 'imgbox', 'imagebam', 'pixhost', 'postimg']):
                 full_img_url = urljoin(detail_url, src)
                 if full_img_url not in screenshot_urls: screenshot_urls.append(full_img_url)
                     
@@ -161,12 +159,10 @@ def parse_torrent_detail_page(detail_url, headers):
     except: pass
     return meta
 
-# ================= CORE ENGINE TUNNEL LAYER =================
 def execute_single_scrape_round(search_term, force_hindi_check=False, internal_scan_fallback=False):
     rarbg_mirrors = ["https://www2.rarbggo.to/", "https://www.rarbgproxy.to/", "https://www.proxyrarbg.to/"]
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     }
     round_results = []
     
@@ -191,19 +187,18 @@ def execute_single_scrape_round(search_term, force_hindi_check=False, internal_s
                         t_title = link_tag.text.strip()
                         if not t_title: continue
                         
-                        is_hindi_packet = any(x in t_title.lower() for x in ['hindi', 'dual', 'dubbed', 'multi'])
-                        if force_hindi_check and not internal_scan_fallback and not is_hindi_packet: continue
-                        if internal_scan_fallback and not is_hindi_packet: continue
+                        is_hindi = any(x in t_title.lower() for x in ['hindi', 'dual', 'dubbed', 'multi'])
+                        if force_hindi_check and not internal_scan_fallback and not is_hindi: continue
                             
                         full_detail_url = urljoin(base_url, link_tag['href'])
-                        meta_details = parse_torrent_detail_page(full_detail_url, headers)
-                        mag_url = meta_details.get("magnet") or (re.search(r'href="(magnet:\?[^"]+)"', str(row)).group(1) if re.search(r'href="(magnet:\?[^"]+)"', str(row)) else None)
+                        meta = parse_torrent_detail_page(full_detail_url, headers)
+                        mag_url = meta.get("magnet")
 
                         if mag_url and mag_url not in seen_magnets:
                             seen_magnets.add(mag_url)
-                            size = meta_details.get("size", "N/A")
-                            seeds = meta_details.get("seeds", 0)
-                            leeches = meta_details.get("leeches", 0)
+                            size = meta.get("size", "N/A")
+                            seeds = meta.get("seeds", 0)
+                            leeches = meta.get("leeches", 0)
                             
                             try:
                                 if size == "N/A" and len(cols) >= 4: size = cols[3].text.strip()
@@ -216,9 +211,9 @@ def execute_single_scrape_round(search_term, force_hindi_check=False, internal_s
                                 "title": t_title, "magnet": mag_url, "source": "ProxyRARBG",
                                 "seeds": seeds, "leeches": leeches, "size": size, 
                                 "quality": extract_clean_quality(t_title),
-                                "year": meta_details["year"], "rating": meta_details["rating"],
-                                "genres": meta_details["genres"], "summary": meta_details["summary"],
-                                "screenshots": meta_details["screenshots"]
+                                "year": meta["year"], "rating": meta["rating"],
+                                "genres": meta["genres"], "summary": meta["summary"],
+                                "screenshots": meta["screenshots"]
                             })
             if round_results: return round_results
         except: continue
@@ -228,31 +223,45 @@ def master_torrent_scraper(query):
     base_query = query.lower().replace('hindi', '').replace('dubbed', '').replace('dual', '').strip()
     final_results = []
     
-    # Phase 1: Hindi Context Search
-    hindi_variants = [f"{base_query} Hindi", f"{base_query} Dual Audio"]
-    for variant in hindi_variants:
-        scraped_stuff = execute_single_scrape_round(variant, force_hindi_check=True)
-        for item in scraped_stuff:
+    # 1. Check with explicit strings
+    for variant in [f"{base_query} Hindi", f"{base_query} Dual Audio"]:
+        for item in execute_single_scrape_round(variant, force_hindi_check=True):
             if not any(r['magnet'] == item['magnet'] for r in final_results): final_results.append(item)
                 
-    # Phase 2: Fallback Tracing
+    # 2. Raw fallback
     if not final_results:
-        broad_hindi_matches = execute_single_scrape_round(base_query, force_hindi_check=False, internal_scan_fallback=True)
-        for item in broad_hindi_matches:
-            if not any(r['magnet'] == item['magnet'] for r in final_results): final_results.append(item)
-                
-    # Phase 3: Raw Fallback 
-    if not final_results:
-        english_results = execute_single_scrape_round(base_query, force_hindi_check=False, internal_scan_fallback=False)
-        for item in english_results:
+        for item in execute_single_scrape_round(base_query, force_hindi_check=False):
             if not any(r['magnet'] == item['magnet'] for r in final_results): final_results.append(item)
                 
     return final_results
 
-# ================= CORE APPLICATION PIPELINE ROUTES =================
+# ================= CORE WEB APPLICATION PIPELINE =================
 @app.route('/')
 def home():
     return render_template('index.html')
+
+@app.route('/api/suggest', methods=['GET'])
+def live_search_suggestions():
+    """OMDb Live Suggestion Dropdown Engine"""
+    keyword = request.args.get('term', '').strip()
+    if len(keyword) < 3: 
+        return jsonify([])
+
+    try:
+        omdb_url = f"http://www.omdbapi.com/?s={keyword.replace(' ', '+')}&apikey={OMDB_API_KEY}"
+        response = requests.get(omdb_url, timeout=3).json()
+        if response.get("Response") == "True":
+            suggestions = []
+            for movie in response.get("Search", [])[:6]: 
+                suggestions.append({
+                    "title": movie.get("Title"),
+                    "year": movie.get("Year"),
+                    "type": movie.get("Type"),
+                    "poster": movie.get("Poster")
+                })
+            return jsonify(suggestions)
+    except: pass
+    return jsonify([])
 
 @app.route('/api/search', methods=['GET'])
 def web_search_route():
@@ -269,7 +278,7 @@ def store_stream_to_db():
     quality = data.get('quality') or extract_clean_quality(title)
     
     if not title or not magnet:
-        return jsonify({"success": False, "error": "Missing essentials"}), 400
+        return jsonify({"success": False, "error": "Missing elements"}), 400
 
     title_lower = title.lower()
     is_series = any(x in title_lower for x in ['s0', 'season', 'episodes', 'complete', 'pack', 'e0', 'series', 'mirzapur'])
@@ -280,10 +289,9 @@ def store_stream_to_db():
 
     try:
         if not is_series:
-            # === SMART MOVIES STORAGE LOGIC ===
             clean_title_str = clean_movie_title(title)
             
-            # Agar movie table me fields 'N/A' thi pehle entry par, toh use original meta data se bharo
+            # Conflict handling matrix
             cursor.execute('''
                 INSERT INTO movies (title, category, year, rating, genres, summary, screenshots)
                 VALUES (?, 'bollywood', ?, ?, ?, ?, ?)
@@ -295,21 +303,20 @@ def store_stream_to_db():
                     screenshots = CASE WHEN screenshots = '[]' THEN excluded.screenshots ELSE screenshots END
             ''', (clean_title_str, data.get('year', 'N/A'), data.get('rating', 'N/A'), data.get('genres', 'N/A'), data.get('summary', 'N/A'), data.get('screenshots', '[]')))
             
-            # Purani ya naye created movie ki master ID fetch karein
             cursor.execute('SELECT id FROM movies WHERE title = ?', (clean_title_str,))
             movie_id = cursor.fetchone()[0]
             
-            # Naya resolution row attach karein same movie_id ke sath
             cursor.execute('''
                 INSERT INTO movie_magnets (movie_id, quality, magnet_link, size, seeds, leeches, source)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             ''', (movie_id, quality, magnet, data.get('size', 'N/A'), int(data.get('seeds', 0)), int(data.get('leeches', 0)), data.get('source', 'ProxyRARBG')))
             
-            target_type = f"Movie Linked: {clean_title_str} ({quality})"
+            target_type = f"Successfully Link Map Node -> {clean_title_str} [{quality}]"
 
         else:
-            # === SMART WEBSERIES STORAGE LOGIC ===
             clean_series_title = re.split(r's\d+|season|episode|e\d+', title_lower)[0].strip(" -_").title()
+            if not clean_series_title: clean_series_title = "Unknown Webseries"
+            
             season_match = re.search(r'(?:s|season\s*)(\d+)', title_lower)
             episode_match = re.search(r'(?:e|episode\s*)(\d+)', title_lower)
             
@@ -322,9 +329,7 @@ def store_stream_to_db():
                 VALUES (?, 'bollywood', ?, ?, ?, ?, ?)
                 ON CONFLICT(title) DO UPDATE SET
                     year = CASE WHEN year = 'N/A' THEN excluded.year ELSE year END,
-                    rating = CASE WHEN rating = 'N/A' THEN excluded.rating ELSE rating END,
-                    genres = CASE WHEN genres = 'N/A' THEN excluded.genres ELSE genres END,
-                    summary = CASE WHEN summary = 'N/A' THEN excluded.summary ELSE summary END
+                    rating = CASE WHEN rating = 'N/A' THEN excluded.rating ELSE rating END
             ''', (clean_series_title, data.get('year', 'N/A'), data.get('rating', 'N/A'), data.get('genres', 'N/A'), data.get('summary', 'N/A'), data.get('screenshots', '[]')))
             
             cursor.execute('SELECT id FROM webseries WHERE title = ?', (clean_series_title,))
@@ -335,12 +340,12 @@ def store_stream_to_db():
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (series_id, season_num, ep_num, quality, magnet, data.get('size', 'N/A'), int(data.get('seeds', 0)), int(data.get('leeches', 0)), data.get('source', 'ProxyRARBG')))
             
-            target_type = f"WebSeries Linked: {clean_series_title} (S{season_num})"
+            target_type = f"Successfully Series Pack Attached -> {clean_series_title} (S{season_num})"
 
         conn.commit()
         return jsonify({"success": True, "message": target_type})
     except sqlite3.IntegrityError:
-        return jsonify({"success": False, "error": "This file resolution node already exists!"})
+        return jsonify({"success": False, "error": "This magnet connection node already exists!"})
     finally:
         conn.close()
 
