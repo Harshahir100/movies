@@ -7,12 +7,23 @@ import re
 import sqlite3
 from urllib.parse import urljoin
 import json
+import os
+from dotenv import load_dotenv
+
+# ================= LOAD ENVIRONMENT VARIABLES =================
+# Yeh line .env file se saari keys system environment me load kar degi
+load_dotenv()
 
 app = Flask(__name__)
 
-# ================= CONFIGURATION =================
-DATABASE_PATH = 'torrents.db'
-OMDB_API_KEY = "5fe34cbe" 
+# Config elements ko ab os.getenv() se safely pick kiya ja raha hai
+DATABASE_PATH = os.getenv('DATABASE_PATH', 'torrents.db')
+OMDB_API_KEY = os.getenv('OMDB_API_KEY') 
+FLASK_PORT = int(os.getenv('FLASK_PORT', 5000))
+FLASK_DEBUG = os.getenv('FLASK_DEBUG', 'True').lower() in ['true', '1', 't']
+
+if not OMDB_API_KEY:
+    print("⚠️ WARNING: OMDB_API_KEY environment variable nahi mila! Suggestions kaam nahi karengi.")
 
 CATEGORIES_TABLES = ['movies', 'movie_magnets', 'webseries', 'series_magnets']
 
@@ -90,10 +101,9 @@ def init_database():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_series_links ON series_magnets(series_id, season_number, episode_number)')
     conn.commit()
     conn.close()
-    print("🚀 Naya Normalized Tree-Database Structure: ONLINE & ACTIVE")
+    print(f"🚀 Database Matrix Verified/Active via Path: {DATABASE_PATH}")
 
 def clean_movie_title(title):
-    """Faltu parameters ko trim karke absolute base movie name return karta hai"""
     name = title.replace('.', ' ')
     name = re.split(r'\(?\d{4}\)?|1080p|720p|480p|2160p|4k|hdts|webrip|bluray|hdtv|x264|x265|hevc|dd5\s*\.\s*1', name, flags=re.IGNORECASE)[0]
     name = re.split(r'\[Org|Hindi|Dual|Dubbed|Multi', name, flags=re.IGNORECASE)[0]
@@ -160,7 +170,7 @@ def parse_torrent_detail_page(detail_url, headers):
     return meta
 
 def execute_single_scrape_round(search_term, force_hindi_check=False, internal_scan_fallback=False):
-    rarbg_mirrors = ["https://www2.rarbggo.to/", "https://www.rarbgproxy.to/", "https://www.proxyrarbg.to/"]
+    rarbg_mirrors = ["https://proxyrarbg.to", "https://rarbggo.org", "https://rarbg.tw"]
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     }
@@ -223,12 +233,10 @@ def master_torrent_scraper(query):
     base_query = query.lower().replace('hindi', '').replace('dubbed', '').replace('dual', '').strip()
     final_results = []
     
-    # 1. Check with explicit strings
     for variant in [f"{base_query} Hindi", f"{base_query} Dual Audio"]:
         for item in execute_single_scrape_round(variant, force_hindi_check=True):
             if not any(r['magnet'] == item['magnet'] for r in final_results): final_results.append(item)
                 
-    # 2. Raw fallback
     if not final_results:
         for item in execute_single_scrape_round(base_query, force_hindi_check=False):
             if not any(r['magnet'] == item['magnet'] for r in final_results): final_results.append(item)
@@ -242,9 +250,8 @@ def home():
 
 @app.route('/api/suggest', methods=['GET'])
 def live_search_suggestions():
-    """OMDb Live Suggestion Dropdown Engine"""
     keyword = request.args.get('term', '').strip()
-    if len(keyword) < 3: 
+    if len(keyword) < 3 or not OMDB_API_KEY: 
         return jsonify([])
 
     try:
@@ -281,7 +288,7 @@ def store_stream_to_db():
         return jsonify({"success": False, "error": "Missing elements"}), 400
 
     title_lower = title.lower()
-    is_series = any(x in title_lower for x in ['s0', 'season', 'episodes', 'complete', 'pack', 'e0', 'series', 'mirzapur'])
+    is_series = any(x in title_lower for x in ['s0', 'season', 'episodes', 'complete', 'pack', 'e0', 'series'])
 
     conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
@@ -290,17 +297,12 @@ def store_stream_to_db():
     try:
         if not is_series:
             clean_title_str = clean_movie_title(title)
-            
-            # Conflict handling matrix
             cursor.execute('''
                 INSERT INTO movies (title, category, year, rating, genres, summary, screenshots)
                 VALUES (?, 'bollywood', ?, ?, ?, ?, ?)
                 ON CONFLICT(title) DO UPDATE SET
                     year = CASE WHEN year = 'N/A' THEN excluded.year ELSE year END,
-                    rating = CASE WHEN rating = 'N/A' THEN excluded.rating ELSE rating END,
-                    genres = CASE WHEN genres = 'N/A' THEN excluded.genres ELSE genres END,
-                    summary = CASE WHEN summary = 'N/A' THEN excluded.summary ELSE summary END,
-                    screenshots = CASE WHEN screenshots = '[]' THEN excluded.screenshots ELSE screenshots END
+                    rating = CASE WHEN rating = 'N/A' THEN excluded.rating ELSE rating END
             ''', (clean_title_str, data.get('year', 'N/A'), data.get('rating', 'N/A'), data.get('genres', 'N/A'), data.get('summary', 'N/A'), data.get('screenshots', '[]')))
             
             cursor.execute('SELECT id FROM movies WHERE title = ?', (clean_title_str,))
@@ -312,7 +314,6 @@ def store_stream_to_db():
             ''', (movie_id, quality, magnet, data.get('size', 'N/A'), int(data.get('seeds', 0)), int(data.get('leeches', 0)), data.get('source', 'ProxyRARBG')))
             
             target_type = f"Successfully Link Map Node -> {clean_title_str} [{quality}]"
-
         else:
             clean_series_title = re.split(r's\d+|season|episode|e\d+', title_lower)[0].strip(" -_").title()
             if not clean_series_title: clean_series_title = "Unknown Webseries"
@@ -322,7 +323,6 @@ def store_stream_to_db():
             
             season_num = int(season_match.group(1)) if season_match else 1
             ep_num = int(episode_match.group(1)) if episode_match else None
-            if "complete" in title_lower or "pack" in title_lower: ep_num = None
 
             cursor.execute('''
                 INSERT INTO webseries (title, category, year, rating, genres, summary, screenshots)
@@ -352,4 +352,5 @@ def store_stream_to_db():
 init_database()
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    # .env se debug aur port utha kar flask run hoga
+    app.run(debug=FLASK_DEBUG, port=FLASK_PORT)
