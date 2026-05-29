@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title>StreamVault Matrix Dashboard</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/semantic-ui/2.5.0/semantic.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/semantic-ui/2.5.0/semantic.min.js"></script>
+    
+    <style>
+        body { background-color: #0b0f19 !important; color: #f8fafc !important; font-family: 'Segoe UI', Roboto, sans-serif; }
+        .ui.menu.navigation-bar { background-color: #0f172a !important; border-bottom: 1px solid #1e293b !important; padding: 5px 3%; border-radius: 0 !important; }
+        .ui.menu.navigation-bar .item { color: #cbd5e1 !important; font-weight: 600; }
+        .ui.menu.navigation-bar .active.item { color: #38bdf8 !important; background: none !important; }
+        
+        .main-wrapper { padding: 30px 4%; }
+        .ui.segment.dashboard-panel { background: #1e293b !important; border: 1px solid #334155 !important; box-shadow: 0 4px 20px rgba(0,0,0,0.4) !important; border-radius: 12px !important; }
+        
+        h1, h2, h3, h4, .header-title { color: #ffffff !important; }
+        label { color: #94a3b8 !important; font-weight: 500 !important; }
+        
+        .ui.button.accent-glow { background-color: #0284c7 !important; color: white !important; transition: 0.2s; }
+        .ui.button.accent-glow:hover { background-color: #0369a1 !important; transform: translateY(-1px); }
+        
+        /* Dark Card Custom Layout Overrides */
+        .ui.cards>.card.dark-torrent-card { background: #1e293b !important; border: 1px solid #334155 !important; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.3) !important; color: #f8fafc !important; border-radius: 8px !important; }
+        .dark-torrent-card .header { color: #ffffff !important; font-size: 1.1em !important; font-weight: 700 !important; line-height: 1.4 !important; }
+        .dark-torrent-card .meta { color: #38bdf8 !important; font-weight: 600; }
+        .dark-torrent-card .description { color: #cbd5e1 !important; margin-top: 10px; }
+        
+        /* Interactive Tabs and Admin Panel Styles */
+        .ui.tabular.menu { border-bottom: 2px solid #334155 !important; }
+        .ui.tabular.menu .item { color: #94a3b8 !important; border: none !important; background: none !important; }
+        .ui.tabular.menu .active.item { color: #38bdf8 !important; border-bottom: 2px solid #38bdf8 !important; font-weight: bold; }
+        
+        .ui.table.admin-database-table { background: #151f32 !important; border: 1px solid #334155 !important; color: #e2e8f0 !important; }
+        .ui.table.admin-database-table th { background: #0f172a !important; color: #38bdf8 !important; border-bottom: 1px solid #334155 !important; }
+        .ui.table.admin-database-table td { border-top: 1px solid #1e293b !important; color: #e2e8f0 !important; }
+        .ui.table.admin-database-table tr:hover { background-color: rgba(56,189,248,0.05) !important; }
+        
+        .badge-meta { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-right: 5px; background: #0f172a; border: 1px solid #334155; color: #94a3b8; }
+        .badge-meta.seeds { color: #10b981; border-color: rgba(16,185,129,0.3); }
+        .badge-meta.size { color: #fbbf24; border-color: rgba(251,191,36,0.3); }
+        
+        /* Toast Notifications Layer */
+        #notification-box { position: fixed; bottom: 25px; right: 25px; z-index: 1000; }
+        .custom-toast { background: #0f172a; border-left: 5px solid #38bdf8; color: white; padding: 15px 25px; border-radius: 4px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); margin-top: 10px; min-width: 280px; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="ui menu navigation-bar">
+    <a href="#" class="item logo" onclick="switchView('dashboard')">
+        <i class="play circle massive blue icon"></i> &nbsp;&nbsp;<span style="font-size:1.3em; font-weight:800; tracking:1px;">STREAMVAULT</span>
+    </a>
+    <a href="#" id="nav-dash" class="active item" onclick="switchView('dashboard')"><i class="grid layout icon"></i> Dashboard</a>
+    <a href="#" id="nav-admin" class="item" onclick="switchView('admin')"><i class="shield alternative icon"></i> Admin Panel Control</a>
+    
+    <div class="right menu">
+        <div class="item">
+            <div class="ui icon input">
+                <input type="text" id="global-nav-search" placeholder="Quick search catalog...">
+                <i class="search link icon" onclick="executeNavbarRedirectSearch()"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="main-wrapper">
+
+    <div id="view-dashboard" class="view-container">
+        <div class="ui segment dashboard-panel">
+            <h2 class="ui header"><i class="search blue icon"></i> Live Distributed Mirror Indexer</h2>
+            
+            <div class="ui form">
+                <div class="fields">
+                    <div class="eight wide field">
+                        <label>Enter Movie or Series Name</label>
+                        <div class="ui fluid action input">
+                            <input type="text" id="search-query" placeholder="e.g., Avengers Endgame, Stranger Things...">
+                            <button class="ui button accent-glow" onclick="runLiveScraper()"><i class="lightning icon"></i> Scrape Multi-Mirrors</button>
+                        </div>
+                    </div>
+                    <div class="four wide field">
+                        <label>Category Context Selector</label>
+                        <select id="filter-section" class="ui dropdown fluid" onchange="updateSubFilterOptions()">
+                            <option value="hollywood">Hollywood Network</option>
+                            <option value="bollywood">Bollywood Network</option>
+                            <option value="kdrama">K-Drama Originals</option>
+                            <option value="south">South Indian Cinema</option>
+                        </select>
+                    </div>
+                    <div class="four wide field">
+                        <label>Target Sub-Filter Format</label>
+                        <select id="filter-type" class="ui dropdown fluid">
+                            <option value="movies">Feature Film Collection</option>
+                            <option value="webseries">Seasonal WebSeries</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="scraper-loader" class="ui segment" style="display:none; min-height:150px; background:#1e293b; border:none;">
+            <div class="ui active dimmer" style="background:rgba(30,41,59,0.8);">
+                <div class="ui large text loader" style="color:#38bdf8 !important;">Querying active proxy layers... Fetching magnet pipelines...</div>
+            </div>
+        </div>
+
+        <div id="search-results-header" style="margin: 25px 0 10px 0;"></div>
+        <div id="live-cards-grid" class="ui three cards stackable"></div>
+    </div>
+
+
+    <div id="view-admin" class="view-container" style="display: none;">
+        <div class="ui segment dashboard-panel">
+            <h2 class="ui header">
+                <i class="sliders horizontal teal icon"></i>
+                <div class="content">Admin Vault Command Center <div class="sub header" style="color:#94a3b8;">Monitor database infrastructure and drop elements across application indexes.</div></div>
+            </h2>
+            
+            <div class="ui stackable grid" style="margin-top:10px;">
+                <div class="twelve wide column">
+                    <div id="admin-table-tabs" class="ui tabular menu stackable">
+                        <a class="active item" onclick="loadAdminDatabase('all')">All Indexes combined</a>
+                        <a class="item" onclick="loadAdminDatabase('hollywood_movies')">HW Movies</a>
+                        <a class="item" onclick="loadAdminDatabase('hollywood_webseries')">HW Series</a>
+                        <a class="item" onclick="loadAdminDatabase('bollywood_movies')">BW Movies</a>
+                        <a class="item" onclick="loadAdminDatabase('bollywood_webseries')">BW Series</a>
+                        <a class="item" onclick="loadAdminDatabase('kdrama_movies')">K-Movies</a>
+                        <a class="item" onclick="loadAdminDatabase('kdrama_webseries')">K-Series</a>
+                        <a class="item" onclick="loadAdminDatabase('south_movies')">South Movies</a>
+                        <a class="item" onclick="loadAdminDatabase('south_webseries')">South Series</a>
+                    </div>
+                </div>
+                <div class="four wide column right aligned">
+                    <div class="ui form">
+                        <select id="admin-sort-selector" class="ui dropdown" onchange="triggerAdminSortReload()">
+                            <option value="latest">Sort: Date Logged</option>
+                            <option value="seeds">Sort: Health Ratio (Seeds)</option>
+                            <option value="size">Sort: Storage Footprint</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div style="overflow-x:auto; margin-top:20px;">
+                <table class="ui celled table admin-database-table">
+                    <thead>
+                        <tr>
+                            <th width="40%">Target Stream Title</th>
+                            <th width="15%">Allocated Matrix Table</th>
+                            <th width="10%">Seeds / Leech</th>
+                            <th width="10%">Resolution</th>
+                            <th width="10%">Size Metric</th>
+                            <th width="15%">Control Procedures</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-table-rows">
+                        </tbody>
+                </table>
+            </div>
+            
+            <div id="admin-empty-state" class="ui placeholder segment" style="background:#151f32; border:1px solid #334155; display:none; padding:40px; text-align:center;">
+                <div class="ui icon header" style="color:#64748b;"><i class="folder open outline icon"></i> Selected database table cluster is currently empty.</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div id="notification-box"></div>
+
+<script>
+    let currentSelectedAdminTable = 'all';
+
+    $(document).ready(function() {
+        $('.ui.dropdown').dropdown();
+        
+        // Setup Enter key execution listener pattern
+        $('#search-query').on('keypress', function(e) {
+            if(e.which === 13) runLiveScraper();
+        });
+        $('#global-nav-search').on('keypress', function(e) {
+            if(e.which === 13) executeNavbarRedirectSearch();
+        });
+    });
+
+    function switchView(target) {
+        $('.view-container').hide();
+        $('.ui.menu.navigation-bar .item').removeClass('active');
+        
+        if (target === 'dashboard') {
+            $('#view-dashboard').show();
+            $('#nav-dash').addClass('active');
+        } else if (target === 'admin') {
+            $('#view-admin').show();
+            $('#nav-admin').addClass('active');
+            loadAdminDatabase(currentSelectedAdminTable);
+        }
+    }
+
+    function launchToastNotification(message, isError = false) {
+        const toastId = 'toast_' + Math.random().toString(36).substr(2, 9);
+        const borderColor = isError ? '#ef4444' : '#10b981';
+        const icon = isError ? 'fa-exclamation-triangle' : 'fa-check-circle';
+        
+        $('#notification-box').append(`
+            <div id="${toastId}" class="custom-toast" style="border-left-color: ${borderColor}">
+                <p style="margin:0; font-weight:600;"><i class="circle icon" style="color:${borderColor}"></i> ${message}</p>
+            </div>
+        `);
+        
+        $(`#${toastId}`).fadeIn(300);
+        setTimeout(() => {
+            $(`#${toastId}`).fadeOut(300, function() { $(this).remove(); });
+        }, 4000);
+    }
+
+    function executeNavbarRedirectSearch() {
+        const val = $('#global-nav-search').val().trim();
+        if(val) {
+            switchView('dashboard');
+            $('#search-query').val(val);
+            runLiveScraper();
+        }
+    }
+
+    function updateSubFilterOptions() {
+        // Automatic runtime configuration changes can toggle options dynamically if needed
+    }
+
+    // ================= CLIENT SIDE API DISPATCH ENGINES =================
+
+    async function runLiveScraper() {
+        const query = $('#search-query').val().trim();
+        if (!query) {
+            launchToastNotification("Please insert search criteria terms first.", true);
+            return;
+        }
+
+        $('#live-cards-grid').empty();
+        $('#search-results-header').empty();
+        $('#scraper-loader').show();
+
+        try {
+            const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+            const data = await response.json();
+            $('#scraper-loader').hide();
+
+            if (!data.results || data.results.length === 0) {
+                $('#search-results-header').html(`<h4 class="ui header" style="color:#ef4444 !important;">No streaming structures compiled over mirrors for "${query}".</h4>`);
+                return;
+            }
+
+            $('#search-results-header').html(`<h3 class="ui header">Found ${data.results.length} Pipeline Clusters Matchings:</h3>`);
+            
+            data.results.forEach((item, index) => {
+                const escapedTitle = item.title.replace(/'/g, "\\'");
+                const cardHTML = `
+                    <div class="card dark-torrent-card">
+                        <div class="content">
+                            <div class="header">${item.title}</div>
+                            <div class="meta"><i class="server icon"></i> Source: ${item.source}</div>
+                            <div class="description">
+                                <span class="badge-meta seeds"><i class="arrow up icon"></i> ${item.seeds} Seeds</span>
+                                <span class="badge-meta"><i class="arrow down icon"></i> ${item.leeches} Leech</span>
+                                <span class="badge-meta size"><i class="hdd outline icon"></i> ${item.size}</span>
+                                <span class="badge-meta" style="color:#38bdf8; border-color:rgba(56,189,248,0.3);">${item.quality}</span>
+                            </div>
+                        </div>
+                        <div class="extra content" style="background: rgba(15,23,42,0.3) !important; border-top:1px solid #334155 !important;">
+                            <div class="ui two buttons">
+                                <button class="ui teal icon compact button" onclick="copySystemMagnetUri('${item.magnet}')" title="Copy Raw Magnet Stream"><i class="magnet icon"></i> Copy Link</button>
+                                <button id="store_btn_${index}" class="ui blue icon compact button" onclick='storeRecordToDatabase(${JSON.stringify(item)}, "store_btn_${index}")'><i class="database icon"></i> Store to DB</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                $('#live-cards-grid').append(cardHTML);
+            });
+        } catch (err) {
+            $('#scraper-loader').hide();
+            launchToastNotification("Pipeline network mapping execution failed.", true);
+        }
+    }
+
+    async function storeRecordToDatabase(item, buttonId) {
+        const section = $('#filter-section').val();
+        const type = $('#filter-type').val();
+        
+        const payload = {
+            ...item,
+            chosen_section: section,
+            chosen_filter: type
+        };
+
+        const btn = $(`#${buttonId}`);
+        btn.addClass('loading disabled');
+
+        try {
+            const response = await fetch('/api/store', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+            
+            btn.removeClass('loading');
+            if (data.success) {
+                btn.html('<i class="checkmark icon"></i> Saved').removeClass('blue').addClass('green disabled');
+                launchToastNotification(`Archived entry successfully inside cluster schema table: [${data.target_table}]`);
+            } else {
+                btn.removeClass('disabled');
+                launchToastNotification(data.error || "System rejected payload write operations.", true);
+            }
+        } catch (err) {
+            btn.removeClass('loading disabled');
+            launchToastNotification("Operational pipeline write faults detected.", true);
+        }
+    }
+
+    function triggerAdminSortReload() {
+        loadAdminDatabase(currentSelectedAdminTable);
+    }
+
+    async function loadAdminDatabase(tableName) {
+        currentSelectedAdminTable = tableName;
+        
+        // Update selection UI Tab highlight state elements
+        $('#admin-table-tabs .item').removeClass('active');
+        const clickEventSource = window.event ? window.event.target : null;
+        if(clickEventSource && clickEventSource.tagName === 'A') {
+            $(clickEventSource).addClass('active');
+        }
+
+        const sortBy = $('#admin-sort-selector').val();
+        const rowContainer = $('#admin-table-rows');
+        const emptyState = $('#admin-empty-state');
+        
+        rowContainer.empty();
+        emptyState.hide();
+
+        try {
+            const response = await fetch(`/api/database/view?table=${tableName}&sort=${sortBy}`);
+            const data = await response.json();
+
+            if (!data.database_records || data.database_records.length === 0) {
+                emptyState.show();
+                return;
+            }
+
+            data.database_records.forEach(row => {
+                const favColor = row.is_favorite === 1 ? '#fbbf24' : '#64748b';
+                const favIconClass = row.is_favorite === 1 ? 'star icon' : 'star outline icon';
+                
+                const tableRowHTML = `
+                    <tr id="admin_row_${row.source_table}_${row.id}">
+                        <td style="font-weight:600; color:#ffffff;">
+                            <i class="star icon" style="color:${favColor}; cursor:pointer; margin-right:8px;" onclick="toggleAdminRowFavorite('${row.source_table}', ${row.id}, ${row.is_favorite})"></i>
+                            ${row.title}
+                            <div style="font-size:11px; color:#64748b; font-weight:normal; margin-top:4px;"><i class="linkify icon"></i> ${row.magnet_link.substring(0,65)}...</div>
+                        </td>
+                        <td><div class="ui horizontal label black" style="border:1px solid #334155; color:#38bdf8;">${row.source_table}</div></td>
+                        <td>
+                            <span style="color:#10b981; font-weight:bold;">${row.seeds}</span> / 
+                            <span style="color:#f43f5e;">${row.leeches}</span>
+                        </td>
+                        <td><span style="color:#38bdf8; font-weight:600;">${row.quality}</span></td>
+                        <td style="color:#cbd5e1;">${row.size}</td>
+                        <td>
+                            <div class="ui buttons compact mini">
+                                <button class="ui teal icon button" onclick="copySystemMagnetUri('${row.magnet_link}')" title="Copy Magnet"><i class="magnet icon"></i></button>
+                                <button class="ui red icon button" onclick="deleteAdminDatabaseRecord('${row.source_table}', ${row.id})" title="Delete entry"><i class="trash alternate icon"></i></button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                rowContainer.append(tableRowHTML);
+            });
+        } catch (err) {
+            launchToastNotification("Database mapping load instructions sequence crashed.", true);
+        }
+    }
+
+    async function toggleAdminRowFavorite(table, id, currentFavState) {
+        try {
+            const response = await fetch('/api/database/toggle_favorite', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ table: table, id: id, is_favorite: currentFavState })
+            });
+            const data = await response.json();
+            if(data.success) {
+                loadAdminDatabase(currentSelectedAdminTable);
+                launchToastNotification("Repository metadata prioritization index adjusted.");
+            }
+        } catch (e) { console.error(e); }
+    }
+
+    async function deleteAdminDatabaseRecord(table, id) {
+        if(!confirm("Are you absolutely confident you want to drop this element record registry sequence?")) return;
+
+        try {
+            const response = await fetch('/api/database/delete', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ table: table, id: id })
+            });
+            const data = await response.json();
+            
+            if (data.success) {
+                $(`#admin_row_${table}_${id}`).remove();
+                launchToastNotification("Archived link records safely wiped out from SQLite structures.");
+                
+                // If table length is zero trigger empty display states
+                if($('#admin-table-rows tr').length === 0) {
+                    $('#admin-empty-state').show();
+                }
+            } else {
+                launchToastNotification(data.error || "Wipeout instructions execution aborted.", true);
+            }
+        } catch(err) {
+            launchToastNotification("Database memory alteration errors logged.", true);
+        }
+    }
+
+    function copySystemMagnetUri(text) {
+        navigator.clipboard.writeText(text).then(() => {
+            launchToastNotification("Magnet stream pipeline vector copied to local system clipboard!");
+        }).catch(() => {
+            launchToastNotification("Clipboard hardware allocation failure.", true);
+        });
+    }
+</script>
+
+</body>
+</html>
